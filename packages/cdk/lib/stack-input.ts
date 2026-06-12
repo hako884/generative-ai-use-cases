@@ -161,6 +161,8 @@ const baseStackInputSchema = z.object({
         arn: z.string(),
         description: z.string().default(''),
         display_name: z.string().optional(),
+        authType: z.enum(['iam', 'jwt']).optional(),
+        requiredGroup: z.string().optional(),
       })
     )
     .default([]),

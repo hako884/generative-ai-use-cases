@@ -5,6 +5,8 @@ export type AgentCoreConfiguration = {
   arn: string;
   description: string;
   display_name?: string;
+  authType?: 'iam' | 'jwt'; // IAM SigV4 (default) or JWT Bearer token
+  requiredGroup?: string; // Cognito group required to access this runtime
 };
 
 // AgentCore Runtime Request (extended from Strands with additional fields)

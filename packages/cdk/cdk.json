@@ -40,15 +40,14 @@
     "samlCognitoDomainName": "",
     "samlCognitoFederatedIdentityProviderName": "",
     "hiddenUseCases": {},
-    "modelRegion": "us-east-1",
+    "modelRegion": "ap-northeast-1",
     "modelIds": [
       "global.anthropic.claude-sonnet-4-6",
       "global.anthropic.claude-opus-4-8",
       "global.anthropic.claude-opus-4-7",
       "global.anthropic.claude-opus-4-6-v1",
       "global.anthropic.claude-haiku-4-5-20251001-v1:0",
-      "global.amazon.nova-2-lite-v1:0",
-      "us.deepseek.r1-v1:0"
+      "global.amazon.nova-2-lite-v1:0"
     ],
     "imageGenerationModelIds": ["amazon.nova-canvas-v1:0"],
     "videoGenerationModelIds": ["amazon.nova-reel-v1:0"],
@@ -63,10 +62,27 @@
     "inlineAgents": false,
     "mcpEnabled": false,
     "flows": [],
-    "agentBuilderEnabled": false,
+    "agentBuilderEnabled": true,
     "createGenericAgentCoreRuntime": false,
-    "agentCoreRegion": null,
-    "agentCoreExternalRuntimes": [],
+    "agentCoreRegion": "ap-northeast-1",
+    "agentCoreExternalRuntimes": [
+      {
+        "name": "TaxDataRuntime",
+        "display_name": "税データ分析エージェント",
+        "description": "税データへのAthenaクエリを実行できます（tax-analystsグループ所属者のみ）",
+        "arn": "arn:aws:bedrock-agentcore:ap-northeast-1:128876387380:runtime/GenUTaxDataRuntime-zroGe5BBmE",
+        "authType": "jwt",
+        "requiredGroup": "tax-analysts"
+      },
+      {
+        "name": "WelfareDataRuntime",
+        "display_name": "生活保護データ分析エージェント",
+        "description": "生活保護データへのAthenaクエリを実行できます（welfare-analystsグループ所属者のみ）",
+        "arn": "arn:aws:bedrock-agentcore:ap-northeast-1:128876387380:runtime/GenUWelfareDataRuntime-hJ0Jnf87Xf",
+        "authType": "jwt",
+        "requiredGroup": "welfare-analysts"
+      }
+    ],
     "agentCoreVpcId": null,
     "agentCoreSubnetIds": null,
     "agentCoreGatewayArns": [],

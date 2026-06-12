@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "awslabs.aws-dataprocessing-mcp-server": {
+      "command": "uvx",
+      "args": [
+        "awslabs.aws-dataprocessing-mcp-server@latest",
+        "--allow-write",
+        "--allow-sensitive-data-access"
+      ],
+      "env": {
+        "AWS_REGION": "ap-northeast-1"
+      },
+      "metadata": {
+        "category": "AWS",
+        "description": "Query Amazon Athena (welfare data) and manage AWS Glue data catalog"
+      }
+    }
+  }
+}

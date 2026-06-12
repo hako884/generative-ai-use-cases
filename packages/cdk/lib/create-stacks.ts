@@ -8,6 +8,7 @@ import { RagKnowledgeBaseStack } from './rag-knowledge-base-stack';
 import { GuardrailStack } from './guardrail-stack';
 import { AgentCoreStack } from './agent-core-stack';
 import { ResearchAgentCoreStack } from './research-agent-core-stack';
+import { DepartmentRuntimeStack } from './department-runtime-stack';
 import { ProcessedStackInput } from './stack-input';
 import { VideoTmpBucketStack } from './video-tmp-bucket-stack';
 import { ClosedNetworkStack } from './closed-network-stack';
@@ -206,6 +207,23 @@ export const createStacks = (app: cdk.App, params: ProcessedStackInput) => {
   if (closedNetworkStack) {
     generativeAiUseCasesStack.addDependency(closedNetworkStack);
   }
+
+  // Department Runtime (Phase 2: data access governance)
+  const departmentRuntimeStack = new DepartmentRuntimeStack(
+    app,
+    `DepartmentRuntimeStack${params.env}`,
+    {
+      env: {
+        account: params.account,
+        region: params.agentCoreRegion,
+      },
+      userPoolId: generativeAiUseCasesStack.userPool.userPoolId,
+      userPoolClientId:
+        generativeAiUseCasesStack.userPoolClient.userPoolClientId,
+      env_suffix: params.env,
+    }
+  );
+  departmentRuntimeStack.addDependency(generativeAiUseCasesStack);
 
   // Tag all resources for IAM principal-based cost allocation
   // This replaces Application Inference Profiles for Bedrock cost tracking

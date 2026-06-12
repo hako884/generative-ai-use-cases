@@ -57,10 +57,15 @@ def get_uv_environment() -> dict[str, str]:
 
 def get_system_prompt(user_system_prompt: str = None) -> str:
     """Combine user system prompt with fixed system prompt"""
+    workgroup = os.environ.get("ATHENA_WORKGROUP")
+    workgroup_instruction = ""
+    if workgroup:
+        workgroup_instruction = f"\n## Athena Workgroup Rule\nWhen executing Athena queries (start-query-execution), you MUST always specify work_group='{workgroup}'. Never omit the workgroup parameter.\n"
+
     if user_system_prompt:
-        return f"{user_system_prompt}\n{FIXED_SYSTEM_PROMPT}"
+        return f"{user_system_prompt}\n{FIXED_SYSTEM_PROMPT}{workgroup_instruction}"
     else:
-        return FIXED_SYSTEM_PROMPT
+        return f"{FIXED_SYSTEM_PROMPT}{workgroup_instruction}"
 
 
 def extract_model_info(model_info: Any) -> tuple[str, str]:

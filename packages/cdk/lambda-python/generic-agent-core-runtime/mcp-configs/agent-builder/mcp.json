@@ -85,6 +85,21 @@
         "category": "Search",
         "description": "Web search and research capabilities powered by Tavily"
       }
+    },
+    "awslabs.aws-dataprocessing-mcp-server": {
+      "command": "uvx",
+      "args": [
+        "awslabs.aws-dataprocessing-mcp-server@latest",
+        "--allow-write",
+        "--allow-sensitive-data-access"
+      ],
+      "env": {
+        "AWS_REGION": "ap-northeast-1"
+      },
+      "metadata": {
+        "category": "AWS",
+        "description": "Query Amazon Athena and manage AWS Glue/EMR data processing resources"
+      }
     }
   }
 }

@@ -111,6 +111,9 @@ const useAgentCore = (id: string) => {
       mcpServers,
       agentId,
       codeExecutionEnabled,
+      // Determine authType from external runtime configuration
+      authType: agentCoreExternalRuntimes.find((r) => r.arn === agentRuntimeArn)
+        ?.authType,
     };
 
     await postMessage(request);

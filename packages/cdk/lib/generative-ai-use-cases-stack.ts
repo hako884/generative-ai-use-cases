@@ -428,6 +428,9 @@ export class GenerativeAiUseCasesStack extends Stack {
       allowedOrigins = [albOrigin, closedWebUrl];
       displayWebUrl = closedWebUrl;
     }
+    // Allow the local Vite dev server origin so `npm run web:devw` can call the
+    // deployed API during local development.
+    allowedOrigins.push('http://localhost:5173');
     api.apiHandler.addEnvironment('ALLOWED_ORIGINS', allowedOrigins.join(','));
 
     // Cfn Outputs

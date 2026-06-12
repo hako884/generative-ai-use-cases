@@ -346,6 +346,81 @@ export class GenericAgentCore extends Construct {
     );
 
     this._fileBucket.grantWrite(role);
+
+    // Data Processing MCP (Athena/Glue) - Phase 1 verification
+    // NOTE: Phase 1 grants broad access for verification. Phase 2 will split
+    // permissions per department/runtime (see docs/verify-mcp-athena.md).
+    const region = Stack.of(this).region;
+    const accountId = Stack.of(this).account;
+
+    // Athena + Glue catalog metadata and query execution.
+    // Catalog/Glue read APIs require Resource '*' per AWS guidance.
+    role.addToPolicy(
+      new PolicyStatement({
+        sid: 'DataProcessingAthenaGlue',
+        effect: Effect.ALLOW,
+        actions: [
+          'athena:BatchGetQueryExecution',
+          'athena:GetQueryExecution',
+          'athena:GetQueryResults',
+          'athena:GetQueryRuntimeStatistics',
+          'athena:ListQueryExecutions',
+          'athena:StartQueryExecution',
+          'athena:StopQueryExecution',
+          'athena:GetDataCatalog',
+          'athena:ListDataCatalogs',
+          'athena:GetDatabase',
+          'athena:GetTableMetadata',
+          'athena:ListDatabases',
+          'athena:ListTableMetadata',
+          'athena:GetWorkGroup',
+          'athena:ListWorkGroups',
+          'glue:GetDatabase',
+          'glue:GetDatabases',
+          'glue:GetTable',
+          'glue:GetTables',
+          'glue:GetPartition',
+          'glue:GetPartitions',
+          'glue:SearchTables',
+          'sts:GetCallerIdentity',
+        ],
+        resources: ['*'],
+      })
+    );
+
+    // S3 access scoped to the verification buckets (tax / welfare / athena results)
+    const taxBucketArn = `arn:aws:s3:::tax-data-${accountId}-${region}`;
+    const welfareBucketArn = `arn:aws:s3:::welfare-data-${accountId}-${region}`;
+    const resultsBucketArn = `arn:aws:s3:::athena-query-results-${accountId}-${region}`;
+
+    role.addToPolicy(
+      new PolicyStatement({
+        sid: 'DataProcessingS3Read',
+        effect: Effect.ALLOW,
+        actions: ['s3:GetObject', 's3:ListBucket', 's3:GetBucketLocation'],
+        resources: [
+          taxBucketArn,
+          `${taxBucketArn}/*`,
+          welfareBucketArn,
+          `${welfareBucketArn}/*`,
+        ],
+      })
+    );
+
+    // Athena query results bucket needs read + write
+    role.addToPolicy(
+      new PolicyStatement({
+        sid: 'DataProcessingS3Results',
+        effect: Effect.ALLOW,
+        actions: [
+          's3:GetObject',
+          's3:PutObject',
+          's3:ListBucket',
+          's3:GetBucketLocation',
+        ],
+        resources: [resultsBucketArn, `${resultsBucketArn}/*`],
+      })
+    );
   }
 
   // Public getters - all non-optional

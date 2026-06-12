@@ -101,27 +101,17 @@ const useAgentCoreApi = (id: string) => {
         pushMessage('user', req.prompt);
         pushMessage('assistant', 'Thinking...');
 
-        // Get the ID token from the authenticated user
-        const token = (await fetchAuthSession()).tokens?.idToken?.toString();
-        if (!token) {
+        // Get tokens from the authenticated user
+        const session = await fetchAuthSession();
+        const idToken = session.tokens?.idToken?.toString();
+        const accessToken = session.tokens?.accessToken?.toString();
+        if (!idToken) {
           throw new Error('User is not authenticated');
         }
+        // For IAM auth, use idToken. For JWT auth, use accessToken (contains client_id claim)
+        const token = req.authType === 'jwt' ? accessToken || idToken : idToken;
 
         const clientRegion = getRegionFromArn(req.agentRuntimeArn) || region;
-
-        const providerName = `cognito-idp.${region}.amazonaws.com/${userPoolId}`;
-
-        // Create the BedrockAgentCore client with the determined region
-        const client = new BedrockAgentCoreClient({
-          region: clientRegion,
-          credentials: fromCognitoIdentityPool({
-            clientConfig: { region },
-            identityPoolId,
-            logins: {
-              [providerName]: token,
-            },
-          }),
-        });
 
         // Convert previous messages to Strands format if provided
         const strandsMessages = req.previousMessages
@@ -171,27 +161,72 @@ const useAgentCoreApi = (id: string) => {
           JSON.stringify(agentCoreRequest, null, 2)
         );
 
-        const commandInput: InvokeAgentRuntimeCommandInput = {
-          agentRuntimeArn: req.agentRuntimeArn,
-          ...(req.sessionId ? { runtimeSessionId: req.sessionId } : {}),
-          qualifier: req.qualifier || 'DEFAULT',
-          payload: JSON.stringify(agentCoreRequest),
-        };
+        // Branch: JWT auth (fetch) vs IAM auth (SDK)
+        let stream:
+          | AsyncIterable<Uint8Array>
+          | ReadableStream<Uint8Array>
+          | null = null;
 
-        const command = new InvokeAgentRuntimeCommand(commandInput);
-        const response = await client.send(command);
+        if (req.authType === 'jwt') {
+          // JWT Bearer token authentication - direct HTTP request
+          const encodedArn = encodeURIComponent(req.agentRuntimeArn);
+          const url = `https://bedrock-agentcore.${clientRegion}.amazonaws.com/runtimes/${encodedArn}/invocations?qualifier=${req.qualifier || 'DEFAULT'}`;
 
-        // Handle streaming response
-        const responseWithStream = response as unknown as {
-          response?: ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>;
-          contentType?: string;
-        };
+          const headers: Record<string, string> = {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            'X-Amzn-Bedrock-AgentCore-Runtime-Session-Id':
+              req.sessionId || crypto.randomUUID(),
+          };
+
+          const fetchResponse = await fetch(url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(agentCoreRequest),
+          });
+
+          if (!fetchResponse.ok) {
+            const errorBody = await fetchResponse.text();
+            throw new Error(
+              `JWT invocation failed (${fetchResponse.status}): ${errorBody}`
+            );
+          }
+
+          stream = fetchResponse.body;
+        } else {
+          // IAM SigV4 authentication - AWS SDK
+          const providerName = `cognito-idp.${region}.amazonaws.com/${userPoolId}`;
+
+          const client = new BedrockAgentCoreClient({
+            region: clientRegion,
+            credentials: fromCognitoIdentityPool({
+              clientConfig: { region },
+              identityPoolId,
+              logins: {
+                [providerName]: token,
+              },
+            }),
+          });
+
+          const commandInput: InvokeAgentRuntimeCommandInput = {
+            agentRuntimeArn: req.agentRuntimeArn,
+            ...(req.sessionId ? { runtimeSessionId: req.sessionId } : {}),
+            qualifier: req.qualifier || 'DEFAULT',
+            payload: JSON.stringify(agentCoreRequest),
+          };
+
+          const command = new InvokeAgentRuntimeCommand(commandInput);
+          const response = await client.send(command);
+
+          const responseWithStream = response as unknown as {
+            response?: ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>;
+          };
+          stream = responseWithStream.response || null;
+        }
 
         let buffer = '';
 
-        if (responseWithStream.response) {
-          const stream = responseWithStream.response;
-
+        if (stream) {
           if (Symbol.asyncIterator in stream) {
             // Handle as async iterable
             for await (const chunk of stream as AsyncIterable<Uint8Array>) {
@@ -252,21 +287,21 @@ const useAgentCoreApi = (id: string) => {
               isFirstChunk = false;
             }
             processChunk(
-              JSON.stringify(response, null, 2),
+              'Error: Unexpected stream format',
               req.model,
               processor,
               isResearchAgent
             );
           }
         } else {
-          // Fallback: if no response stream, stringify the entire response
+          // Fallback: no stream available
           if (isFirstChunk) {
             popMessage();
             pushMessage('assistant', '');
             isFirstChunk = false;
           }
           processChunk(
-            JSON.stringify(response, null, 2),
+            'Error: No response stream received',
             req.model,
             processor,
             isResearchAgent

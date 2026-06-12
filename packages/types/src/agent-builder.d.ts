@@ -187,4 +187,5 @@ export type AgentCoreRuntimeRequest = {
   mcpServers?: MCPServerReference[]; // Changed to string array
   agentId?: string; // Agent ID for logging/tracking
   codeExecutionEnabled?: boolean; // Code execution setting
+  authType?: 'iam' | 'jwt'; // Authentication type for the runtime
 };
