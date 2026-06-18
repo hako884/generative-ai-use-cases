@@ -1,5 +1,6 @@
 import useChat from './useChat';
 import useAgentCoreApi from './useAgentCoreApi';
+import useUserGroups from './useUserGroups';
 import { AgentCoreRuntimeRequest } from 'generative-ai-use-cases';
 import {
   AgentCoreConfiguration,
@@ -45,6 +46,7 @@ const useAgentCore = (id: string) => {
   } = useChat(id);
 
   const { postMessage, loading } = useAgentCoreApi(id);
+  const userGroups = useUserGroups();
 
   const invokeAgentRuntime = async (
     agentRuntimeArn: string,
@@ -132,7 +134,9 @@ const useAgentCore = (id: string) => {
   };
 
   const getExternalRuntimes = () => {
-    return agentCoreExternalRuntimes;
+    return agentCoreExternalRuntimes.filter(
+      (r) => !r.requiredGroup || userGroups.includes(r.requiredGroup)
+    );
   };
 
   const getAllAvailableRuntimes = (): AgentCoreConfiguration[] => {
@@ -143,8 +147,12 @@ const useAgentCore = (id: string) => {
       allRuntimes.push(agentCoreGenericRuntime);
     }
 
-    // Add external runtimes
-    allRuntimes.push(...agentCoreExternalRuntimes);
+    // Add external runtimes (filtered by requiredGroup)
+    allRuntimes.push(
+      ...agentCoreExternalRuntimes.filter(
+        (r) => !r.requiredGroup || userGroups.includes(r.requiredGroup)
+      )
+    );
 
     return allRuntimes;
   };

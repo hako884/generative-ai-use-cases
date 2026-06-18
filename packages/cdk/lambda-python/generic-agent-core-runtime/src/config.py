@@ -62,10 +62,22 @@ def get_system_prompt(user_system_prompt: str = None) -> str:
     if workgroup:
         workgroup_instruction = f"\n## Athena Workgroup Rule\nWhen executing Athena queries (start-query-execution), you MUST always specify work_group='{workgroup}'. Never omit the workgroup parameter.\n"
 
+    chart_instruction = ""
+    if workgroup:
+        chart_instruction = """
+## Chart Visualization Rule
+When visualizing query results as charts, output a ```chart code block (NOT ```mermaid xychart-beta) with JSON:
+```chart
+{"type":"bar","title":"Title","xAxisLabel":"X","yAxisLabel":"Y","data":[{"name":"label","value":123}]}
+```
+Supported types: bar, line, pie, area, scatter. For multiple series use "series" instead of "data":
+{"type":"line","series":[{"name":"Series A","data":[{"name":"x","value":1}]}]}
+"""
+
     if user_system_prompt:
-        return f"{user_system_prompt}\n{FIXED_SYSTEM_PROMPT}{workgroup_instruction}"
+        return f"{user_system_prompt}\n{FIXED_SYSTEM_PROMPT}{workgroup_instruction}{chart_instruction}"
     else:
-        return f"{FIXED_SYSTEM_PROMPT}{workgroup_instruction}"
+        return f"{FIXED_SYSTEM_PROMPT}{workgroup_instruction}{chart_instruction}"
 
 
 def extract_model_info(model_info: Any) -> tuple[str, str]:

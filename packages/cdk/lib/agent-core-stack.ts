@@ -27,6 +27,8 @@ export class AgentCoreStack extends Stack {
         agentCoreVpcId: params.agentCoreVpcId,
         agentCoreSubnetIds: params.agentCoreSubnetIds,
         gatewayArns: params.agentCoreGatewayArns ?? undefined,
+        dataAccessRequestNotificationEmail:
+          params.dataAccessRequestNotificationEmail || undefined,
       });
 
       // Export runtime info for cross-region access via cdk-remote-stack (only if values exist)
@@ -124,5 +126,12 @@ export class AgentCoreStack extends Stack {
    */
   public get fileBucketInfo(): BucketInfo | undefined {
     return this.genericAgentCore?.fileBucketInfo;
+  }
+
+  /**
+   * Get the data access request SNS topic ARN
+   */
+  public get dataAccessRequestTopicArn(): string | undefined {
+    return this.genericAgentCore?.dataAccessRequestTopicArn;
   }
 }

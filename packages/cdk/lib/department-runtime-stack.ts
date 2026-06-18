@@ -18,6 +18,7 @@ import {
   AgentRuntimeArtifact,
   RuntimeAuthorizerConfiguration,
   RuntimeCustomClaim,
+  CustomClaimOperator,
 } from '@aws-cdk/aws-bedrock-agentcore-alpha';
 import { CfnWorkGroup } from 'aws-cdk-lib/aws-athena';
 import * as path from 'path';
@@ -27,11 +28,11 @@ export interface DepartmentRuntimeStackProps extends StackProps {
   readonly userPoolId: string;
   readonly userPoolClientId: string;
   readonly env_suffix: string;
+  readonly dataAccessRequestSnsTopicArn?: string;
 }
 
 export class DepartmentRuntimeStack extends Stack {
-  public readonly taxRuntimeArn: string;
-  public readonly welfareRuntimeArn: string;
+  public readonly dataAnalysisRuntimeArn: string;
 
   constructor(
     scope: Construct,
@@ -42,7 +43,12 @@ export class DepartmentRuntimeStack extends Stack {
 
     const region = this.region;
     const accountId = this.account;
-    const { userPoolId, userPoolClientId, env_suffix } = props;
+    const {
+      userPoolId,
+      userPoolClientId,
+      env_suffix,
+      dataAccessRequestSnsTopicArn,
+    } = props;
 
     const userPool = UserPool.fromUserPoolId(this, 'UserPool', userPoolId);
     const userPoolClient = UserPoolClient.fromUserPoolClientId(
@@ -67,138 +73,25 @@ export class DepartmentRuntimeStack extends Stack {
     const resultsBucketArn = `arn:aws:s3:::athena-query-results-${accountId}-${region}`;
     const resultsBucketName = `athena-query-results-${accountId}-${region}`;
 
-    // Athena Workgroups
-    const taxWorkgroup = new CfnWorkGroup(this, 'TaxWorkGroup', {
-      name: 'tax-workgroup',
+    // Single shared workgroup
+    const workgroup = new CfnWorkGroup(this, 'DataAnalysisWorkGroup', {
+      name: 'data-analysis-workgroup',
       state: 'ENABLED',
       workGroupConfiguration: {
-        enforceWorkGroupConfiguration: true,
+        enforceWorkGroupConfiguration: false,
         resultConfiguration: {
-          outputLocation: `s3://${resultsBucketName}/tax/`,
+          outputLocation: `s3://${resultsBucketName}/results/`,
         },
       },
     });
 
-    const welfareWorkgroup = new CfnWorkGroup(this, 'WelfareWorkGroup', {
-      name: 'welfare-workgroup',
-      state: 'ENABLED',
-      workGroupConfiguration: {
-        enforceWorkGroupConfiguration: true,
-        resultConfiguration: {
-          outputLocation: `s3://${resultsBucketName}/welfare/`,
-        },
-      },
-    });
-
-    // Tax Runtime
-    const taxRole = this.createExecutionRole('Tax', {
-      dataBucketArn: taxBucketArn,
-      resultsBucketArn,
-      resultsPrefix: 'tax',
-      workgroupName: 'tax-workgroup',
-      glueDatabaseName: 'tax_db',
-      region,
-      accountId,
-    });
-
-    const taxRuntime = new Runtime(this, 'TaxDataRuntime', {
-      runtimeName: `GenUTaxDataRuntime${env_suffix}`,
-      agentRuntimeArtifact: AgentRuntimeArtifact.fromAsset(
-        path.join(__dirname, '../lambda-python/generic-agent-core-runtime')
-      ),
-      executionRole: taxRole,
-      networkConfiguration: RuntimeNetworkConfiguration.usingPublicNetwork(),
-      protocolConfiguration: ProtocolType.HTTP,
-      environmentVariables: {
-        MCP_CONFIG_PATH: '/var/task/mcp-configs/tax/mcp.json',
-        SUPPORTED_CACHE_FIELDS: JSON.stringify(SUPPORTED_CACHE_FIELDS),
-        ATHENA_WORKGROUP: 'tax-workgroup',
-      },
-      authorizerConfiguration: RuntimeAuthorizerConfiguration.usingCognito(
-        userPool,
-        [userPoolClient],
-        undefined,
-        undefined,
-        [
-          RuntimeCustomClaim.withStringArrayValue('cognito:groups', [
-            'tax-analysts',
-          ]),
-        ]
-      ),
-      requestHeaderConfiguration: {
-        allowlistedHeaders: ['Authorization'],
-      },
-    });
-    taxRuntime.node.addDependency(taxWorkgroup);
-
-    // Welfare Runtime
-    const welfareRole = this.createExecutionRole('Welfare', {
-      dataBucketArn: welfareBucketArn,
-      resultsBucketArn,
-      resultsPrefix: 'welfare',
-      workgroupName: 'welfare-workgroup',
-      glueDatabaseName: 'welfare_db',
-      region,
-      accountId,
-    });
-
-    const welfareRuntime = new Runtime(this, 'WelfareDataRuntime', {
-      runtimeName: `GenUWelfareDataRuntime${env_suffix}`,
-      agentRuntimeArtifact: AgentRuntimeArtifact.fromAsset(
-        path.join(__dirname, '../lambda-python/generic-agent-core-runtime')
-      ),
-      executionRole: welfareRole,
-      networkConfiguration: RuntimeNetworkConfiguration.usingPublicNetwork(),
-      protocolConfiguration: ProtocolType.HTTP,
-      environmentVariables: {
-        MCP_CONFIG_PATH: '/var/task/mcp-configs/welfare/mcp.json',
-        SUPPORTED_CACHE_FIELDS: JSON.stringify(SUPPORTED_CACHE_FIELDS),
-        ATHENA_WORKGROUP: 'welfare-workgroup',
-      },
-      authorizerConfiguration: RuntimeAuthorizerConfiguration.usingCognito(
-        userPool,
-        [userPoolClient],
-        undefined,
-        undefined,
-        [
-          RuntimeCustomClaim.withStringArrayValue('cognito:groups', [
-            'welfare-analysts',
-          ]),
-        ]
-      ),
-      requestHeaderConfiguration: {
-        allowlistedHeaders: ['Authorization'],
-      },
-    });
-    welfareRuntime.node.addDependency(welfareWorkgroup);
-
-    this.taxRuntimeArn = taxRuntime.agentRuntimeArn;
-    this.welfareRuntimeArn = welfareRuntime.agentRuntimeArn;
-
-    new CfnOutput(this, 'TaxDataRuntimeArn', { value: this.taxRuntimeArn });
-    new CfnOutput(this, 'WelfareDataRuntimeArn', {
-      value: this.welfareRuntimeArn,
-    });
-  }
-
-  private createExecutionRole(
-    name: string,
-    opts: {
-      dataBucketArn: string;
-      resultsBucketArn: string;
-      resultsPrefix: string;
-      workgroupName: string;
-      glueDatabaseName: string;
-      region: string;
-      accountId: string;
-    }
-  ): Role {
-    const role = new Role(this, `${name}RuntimeRole`, {
+    // Execution role with access to all department data
+    const role = new Role(this, 'DataAnalysisRuntimeRole', {
       assumedBy: new ServicePrincipal('bedrock-agentcore.amazonaws.com', {
         conditions: {
-          StringEquals: { 'aws:SourceAccount': opts.accountId },
+          StringEquals: { 'aws:SourceAccount': accountId },
           ArnLike: {
-            'aws:SourceArn': `arn:aws:bedrock-agentcore:${opts.region}:${opts.accountId}:*`,
+            'aws:SourceArn': `arn:aws:bedrock-agentcore:${region}:${accountId}:*`,
           },
         },
       }),
@@ -216,7 +109,7 @@ export class DepartmentRuntimeStack extends Stack {
       })
     );
 
-    // Catalog reference (Glue + Athena metadata) - all databases visible
+    // Catalog reference (Glue + Athena metadata)
     role.addToPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
@@ -242,7 +135,7 @@ export class DepartmentRuntimeStack extends Stack {
       })
     );
 
-    // Athena query execution - restricted to department workgroup
+    // Athena query execution - all workgroups
     role.addToPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
@@ -256,36 +149,92 @@ export class DepartmentRuntimeStack extends Stack {
           'athena:GetQueryRuntimeStatistics',
         ],
         resources: [
-          `arn:aws:athena:${opts.region}:${opts.accountId}:workgroup/${opts.workgroupName}`,
+          `arn:aws:athena:${region}:${accountId}:workgroup/data-analysis-workgroup`,
         ],
       })
     );
 
-    // S3: department data bucket (read)
+    // S3: all department data buckets (read)
     role.addToPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
         actions: ['s3:GetObject', 's3:ListBucket', 's3:GetBucketLocation'],
-        resources: [opts.dataBucketArn, `${opts.dataBucketArn}/*`],
+        resources: [
+          taxBucketArn,
+          `${taxBucketArn}/*`,
+          welfareBucketArn,
+          `${welfareBucketArn}/*`,
+        ],
       })
     );
 
-    // S3: query results bucket - restricted to department prefix
+    // S3: query results bucket (full access for dynamic output location)
     role.addToPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
-        actions: ['s3:GetObject', 's3:PutObject', 's3:AbortMultipartUpload'],
-        resources: [`${opts.resultsBucketArn}/${opts.resultsPrefix}/*`],
-      })
-    );
-    role.addToPolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: ['s3:ListBucket', 's3:GetBucketLocation'],
-        resources: [opts.resultsBucketArn],
+        actions: [
+          's3:GetObject',
+          's3:PutObject',
+          's3:AbortMultipartUpload',
+          's3:ListBucket',
+          's3:GetBucketLocation',
+        ],
+        resources: [resultsBucketArn, `${resultsBucketArn}/*`],
       })
     );
 
-    return role;
+    // SNS: data access request notification
+    if (dataAccessRequestSnsTopicArn) {
+      role.addToPolicy(
+        new PolicyStatement({
+          effect: Effect.ALLOW,
+          actions: ['sns:Publish'],
+          resources: [dataAccessRequestSnsTopicArn],
+        })
+      );
+    }
+
+    // DataAnalysisRuntime - single runtime for all departments
+    const dataAnalysisRuntime = new Runtime(this, 'DataAnalysisRuntime', {
+      runtimeName: `GenUDataAnalysisRuntime${env_suffix}`,
+      agentRuntimeArtifact: AgentRuntimeArtifact.fromAsset(
+        path.join(__dirname, '../lambda-python/generic-agent-core-runtime')
+      ),
+      executionRole: role,
+      networkConfiguration: RuntimeNetworkConfiguration.usingPublicNetwork(),
+      protocolConfiguration: ProtocolType.HTTP,
+      environmentVariables: {
+        MCP_CONFIG_PATH: '/var/task/mcp-configs/data-analysis/mcp.json',
+        SUPPORTED_CACHE_FIELDS: JSON.stringify(SUPPORTED_CACHE_FIELDS),
+        ATHENA_WORKGROUP: 'data-analysis-workgroup',
+        ...(dataAccessRequestSnsTopicArn && {
+          DATA_ACCESS_REQUEST_SNS_TOPIC_ARN: dataAccessRequestSnsTopicArn,
+        }),
+      },
+      authorizerConfiguration: RuntimeAuthorizerConfiguration.usingCognito(
+        userPool,
+        [userPoolClient],
+        undefined,
+        undefined,
+        [
+          // User must belong to at least one data group (OR condition)
+          RuntimeCustomClaim.withStringArrayValue(
+            'cognito:groups',
+            ['tax-analysts', 'welfare-analysts'],
+            CustomClaimOperator.CONTAINS_ANY
+          ),
+        ]
+      ),
+      requestHeaderConfiguration: {
+        allowlistedHeaders: ['Authorization'],
+      },
+    });
+    dataAnalysisRuntime.node.addDependency(workgroup);
+
+    this.dataAnalysisRuntimeArn = dataAnalysisRuntime.agentRuntimeArn;
+
+    new CfnOutput(this, 'DataAnalysisRuntimeArn', {
+      value: this.dataAnalysisRuntimeArn,
+    });
   }
 }

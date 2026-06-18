@@ -169,6 +169,8 @@ const baseStackInputSchema = z.object({
   // Agent Core Network Configuration
   agentCoreVpcId: z.string().nullish(),
   agentCoreSubnetIds: z.array(z.string()).nullish(),
+  // Data Access Request Notification
+  dataAccessRequestNotificationEmail: z.string().default(''),
   // Research Agent Core Runtime
   researchAgentEnabled: z.boolean().default(false),
   createResearchAgentFargate: z.boolean().default(false),

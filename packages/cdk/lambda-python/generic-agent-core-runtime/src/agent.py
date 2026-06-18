@@ -35,9 +35,9 @@ class AgentManager:
         self.max_iterations = get_max_iterations()
         self.iteration_count = 0
 
-    def set_session_info(self, session_id: str, trace_id: str):
+    def set_session_info(self, session_id: str, trace_id: str, user_id: str = None):
         """Set session and trace IDs"""
-        self.tool_manager.set_session_info(session_id, trace_id)
+        self.tool_manager.set_session_info(session_id, trace_id, user_id)
 
     def iteration_limit_handler(self, **ev):
         if ev.get("init_event_loop"):
@@ -63,13 +63,29 @@ class AgentManager:
         try:
             # Set session info if provided
             if session_id:
-                self.set_session_info(session_id, session_id)
+                self.set_session_info(session_id, session_id, user_id)
 
             # Extract model info
             model_id, region = extract_model_info(model_info)
 
             # Combine system prompts
             combined_system_prompt = get_system_prompt(system_prompt)
+
+            # Inject allowed databases into system prompt
+            if self.tool_manager.allowed_databases:
+                allowed_dbs = ', '.join(self.tool_manager.allowed_databases)
+                combined_system_prompt += (
+                    f"\n## データアクセス制御\n"
+                    f"あなたがアクセス可能なデータベース: {allowed_dbs}\n"
+                    f"上記以外のデータベースへのクエリは実行しないでください。\n"
+                    f"ユーザーが上記以外のデータを要求した場合は、request_data_access ツールで申請を案内してください。\n"
+                )
+            else:
+                combined_system_prompt += (
+                    "\n## データアクセス制御\n"
+                    "現在アクセス可能なデータベースはありません。\n"
+                    "データへのアクセスが必要な場合は、request_data_access ツールで申請を案内してください。\n"
+                )
 
             # Get tools (MCP handling is done in ToolManager)
             tools = self.tool_manager.get_tools_with_options(code_execution_enabled=code_execution_enabled, mcp_servers=mcp_servers)

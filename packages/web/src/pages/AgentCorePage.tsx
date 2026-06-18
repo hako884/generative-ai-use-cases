@@ -15,6 +15,7 @@ import { useAgentCore } from '../hooks/useAgentCore';
 import { MODELS } from '../hooks/useModel';
 import { PiArrowLeft } from 'react-icons/pi';
 import ButtonIcon from '../components/ButtonIcon';
+import useUserGroups from '../hooks/useUserGroups';
 
 // Define file limits for the chat interface
 const fileLimit: FileLimit = {
@@ -103,6 +104,24 @@ const AgentCorePage: React.FC = () => {
   const [sessionId] = useState(uuidv4());
   const [isOver, setIsOver] = useState(false);
   const [writing, setWriting] = useState(false);
+
+  const userGroups = useUserGroups();
+
+  // Group to accessible databases mapping (mirrors backend GROUP_DB_MAPPING)
+  const GROUP_DB_MAPPING: Record<string, string[]> = {
+    'tax-analysts': ['tax_db'],
+    'welfare-analysts': ['welfare_db'],
+  };
+
+  const accessibleDatabases = useMemo(() => {
+    const dbs: string[] = [];
+    for (const group of userGroups) {
+      const mapped = GROUP_DB_MAPPING[group];
+      if (mapped) dbs.push(...mapped);
+    }
+    return [...new Set(dbs)];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userGroups]);
 
   const { clear: clearFiles, uploadFiles, uploadedFiles } = useFiles(pathname);
 
@@ -391,6 +410,21 @@ const AgentCorePage: React.FC = () => {
 
         {/* Input Area */}
         <div className="fixed bottom-0 z-0 flex w-full flex-col items-center justify-center lg:pr-64 print:hidden">
+          {currentRuntime?.name === 'DataAnalysisRuntime' &&
+            accessibleDatabases.length > 0 && (
+              <div className="mb-1 flex items-center gap-2 rounded-md bg-blue-50 px-3 py-1.5 text-xs text-blue-700">
+                <span className="font-medium">
+                  {t('agent_core.accessible_db', 'Accessible DB:')}
+                </span>
+                {accessibleDatabases.map((db) => (
+                  <span
+                    key={db}
+                    className="rounded bg-blue-100 px-1.5 py-0.5 font-['monospace']">
+                    {db}
+                  </span>
+                ))}
+              </div>
+            )}
           <InputChatContent
             content={content}
             disabled={loading && !writing}

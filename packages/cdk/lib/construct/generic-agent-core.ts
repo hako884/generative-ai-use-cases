@@ -18,6 +18,8 @@ import {
   ProtocolType,
   AgentRuntimeArtifact,
 } from '@aws-cdk/aws-bedrock-agentcore-alpha';
+import { Topic } from 'aws-cdk-lib/aws-sns';
+import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
 import { BucketInfo } from 'generative-ai-use-cases';
 import * as path from 'path';
 import { SUPPORTED_CACHE_FIELDS } from '@generative-ai-use-cases/common';
@@ -41,6 +43,7 @@ export interface GenericAgentCoreProps {
   agentCoreVpcId?: string | null;
   agentCoreSubnetIds?: string[] | null;
   gatewayArns?: string[];
+  dataAccessRequestNotificationEmail?: string;
 }
 
 interface RuntimeResources {
@@ -51,6 +54,7 @@ interface RuntimeResources {
 
 export class GenericAgentCore extends Construct {
   private readonly _fileBucket: Bucket;
+  private readonly _dataAccessRequestTopic?: Topic;
   private readonly genericRuntimeConfig: AgentCoreRuntimeConfig;
   private readonly agentBuilderRuntimeConfig: AgentCoreRuntimeConfig;
   private readonly resources: RuntimeResources;
@@ -71,15 +75,33 @@ export class GenericAgentCore extends Construct {
       agentCoreVpcId = null,
       agentCoreSubnetIds = null,
       gatewayArns,
+      dataAccessRequestNotificationEmail,
     } = props;
 
     this.gatewayArns = gatewayArns;
+
+    // Create SNS topic for data access request notifications
+    let snsTopicArn: string | undefined;
+    if (dataAccessRequestNotificationEmail) {
+      const topic = new Topic(this, 'DataAccessRequestTopic', {
+        displayName: 'Data Access Request Notifications',
+      });
+      topic.addSubscription(
+        new EmailSubscription(dataAccessRequestNotificationEmail)
+      );
+      this._dataAccessRequestTopic = topic;
+      snsTopicArn = topic.topicArn;
+    }
 
     // Create bucket first
     this._fileBucket = this.createFileBucket();
 
     // Load configurations
-    const configs = this.loadConfigurations(env, this._fileBucket.bucketName);
+    const configs = this.loadConfigurations(
+      env,
+      this._fileBucket.bucketName,
+      snsTopicArn
+    );
     this.genericRuntimeConfig = configs.generic;
     this.agentBuilderRuntimeConfig = configs.agentBuilder;
 
@@ -141,7 +163,11 @@ export class GenericAgentCore extends Construct {
     });
   }
 
-  private loadConfigurations(env: string, bucketName: string) {
+  private loadConfigurations(
+    env: string,
+    bucketName: string,
+    snsTopicArn?: string
+  ) {
     return {
       generic: {
         name: `GenUGenericRuntime${env}`,
@@ -168,6 +194,9 @@ export class GenericAgentCore extends Construct {
           FILE_BUCKET: bucketName,
           MCP_CONFIG_PATH: '/var/task/mcp-configs/agent-builder/mcp.json',
           SUPPORTED_CACHE_FIELDS: JSON.stringify(SUPPORTED_CACHE_FIELDS),
+          ...(snsTopicArn && {
+            DATA_ACCESS_REQUEST_SNS_TOPIC_ARN: snsTopicArn,
+          }),
         },
       },
     };
@@ -347,6 +376,18 @@ export class GenericAgentCore extends Construct {
 
     this._fileBucket.grantWrite(role);
 
+    // SNS Publish permission for data access request notifications
+    if (this._dataAccessRequestTopic) {
+      role.addToPolicy(
+        new PolicyStatement({
+          sid: 'DataAccessRequestSnsPublish',
+          effect: Effect.ALLOW,
+          actions: ['sns:Publish'],
+          resources: [this._dataAccessRequestTopic.topicArn],
+        })
+      );
+    }
+
     // Data Processing MCP (Athena/Glue) - Phase 1 verification
     // NOTE: Phase 1 grants broad access for verification. Phase 2 will split
     // permissions per department/runtime (see docs/verify-mcp-athena.md).
@@ -426,6 +467,10 @@ export class GenericAgentCore extends Construct {
   // Public getters - all non-optional
   public get deployedGenericRuntimeArn(): string | undefined {
     return this.resources.genericRuntime?.agentRuntimeArn;
+  }
+
+  public get dataAccessRequestTopicArn(): string | undefined {
+    return this._dataAccessRequestTopic?.topicArn;
   }
 
   public get deployedAgentBuilderRuntimeArn(): string | undefined {

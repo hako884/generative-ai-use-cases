@@ -111,6 +111,12 @@ const useAgentCoreApi = (id: string) => {
         // For IAM auth, use idToken. For JWT auth, use accessToken (contains client_id claim)
         const token = req.authType === 'jwt' ? accessToken || idToken : idToken;
 
+        // Extract user email from ID token for request context
+        const userEmail =
+          req.userId ||
+          (session.tokens?.idToken?.payload?.email as string) ||
+          undefined;
+
         const clientRegion = getRegionFromArn(req.agentRuntimeArn) || region;
 
         // Convert previous messages to Strands format if provided
@@ -147,7 +153,7 @@ const useAgentCoreApi = (id: string) => {
               'us.anthropic.claude-3-5-sonnet-20241022-v2:0',
             region: req.model.region || modelRegion,
           },
-          ...(req.userId && { user_id: req.userId }),
+          ...(userEmail && { user_id: userEmail }),
           ...(req.mcpServers && { mcp_servers: req.mcpServers }),
           ...(req.agentId && { agent_id: req.agentId }),
           ...(req.sessionId && { session_id: req.sessionId }),

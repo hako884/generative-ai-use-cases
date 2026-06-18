@@ -48,6 +48,26 @@ async def invocations(request: Request):
     agent_manager.set_session_info(session_id, trace_id)
     create_ws_directory()
 
+    # Extract cognito:groups from Authorization header (JWT)
+    authorization = headers.get("authorization", "")
+    cognito_groups = []
+    if authorization.startswith("Bearer "):
+        try:
+            import base64
+            import json as json_module
+            token = authorization[7:]
+            # Decode JWT payload (no signature verification needed - already validated by AgentCore)
+            payload_b64 = token.split(".")[1]
+            # Add padding if needed
+            payload_b64 += "=" * (-len(payload_b64) % 4)
+            payload = json_module.loads(base64.urlsafe_b64decode(payload_b64))
+            cognito_groups = payload.get("cognito:groups", [])
+            logger.info(f"User cognito:groups: {cognito_groups}")
+        except Exception as e:
+            logger.warning(f"Failed to decode JWT: {e}")
+
+    agent_manager.tool_manager.set_allowed_databases(cognito_groups)
+
     try:
         # Parse request body
         body = await request.body()

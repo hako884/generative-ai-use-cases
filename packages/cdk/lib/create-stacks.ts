@@ -221,9 +221,13 @@ export const createStacks = (app: cdk.App, params: ProcessedStackInput) => {
       userPoolClientId:
         generativeAiUseCasesStack.userPoolClient.userPoolClientId,
       env_suffix: params.env,
+      dataAccessRequestSnsTopicArn: agentCoreStack?.dataAccessRequestTopicArn,
     }
   );
   departmentRuntimeStack.addDependency(generativeAiUseCasesStack);
+  if (agentCoreStack) {
+    departmentRuntimeStack.addDependency(agentCoreStack);
+  }
 
   // Tag all resources for IAM principal-based cost allocation
   // This replaces Application Inference Profiles for Bedrock cost tracking
